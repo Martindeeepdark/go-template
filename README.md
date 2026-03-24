@@ -1,0 +1,92 @@
+# go-template
+
+## 这是什么
+
+一个面向 **DDD（领域驱动设计）** 的 Go 项目骨架。
+
+它不是一个开箱即用的框架，而是一份**结构示范**——告诉你一个 Go 项目应该怎么分层、依赖关系应该朝哪个方向流动。把它 clone 下来，照着结构建你自己的业务。
+
+---
+
+## 架构
+
+```
+cmd/                        # 入口 & 依赖注入
+  main.go
+  userservice/command.go
+configs/                    # 配置加载（viper）
+build/                      # Dockerfile / docker-compose
+infrastructure/             # 基础设施实现（DB、缓存、第三方）
+internal/
+  application/user/         # 应用服务层：用例编排
+  domain/user/
+    entity/                 # 领域实体 & Value Object
+    repository/             # 仓储接口（interface）
+    service/                # 领域服务
+  model/                    # GORM model（与 entity 隔离）
+  server/
+    http.go                 # HTTP Server（graceful shutdown）
+    handler/                # Interface 层：处理请求、调用 application
+```
+
+依赖方向只有一个：**外 → 内**
+
+```
+handler → application → domain ← infrastructure
+```
+
+`infrastructure` 实现 `domain/repository` 定义的接口，domain 层不感知任何基础设施细节。
+
+---
+
+## 理念
+
+**骨架，不是全家桶。**
+
+日志用什么、中间件怎么写、缓存怎么设计——这些是业务决策，不是模板该替你做的事。信 `slog` 就用 `slog`，觉得 `zap` 快就用 `zap`，模板不干涉。
+
+骨架只解决一件事：**告诉你代码应该放在哪里，依赖应该怎么流动。**
+
+配置遵循单一原则，本地用 `configs/config.yaml`，容器用 `configs/config.docker.yaml`，不混用环境变量。
+
+---
+
+## DDD 参考
+
+| 层 | 目录 | 职责 |
+|----|------|------|
+| Interface 层 | `internal/server/handler/` | 接收外部请求，调用 application，返回响应 |
+| Application 层 | `internal/application/` | 用例编排，不含业务规则 |
+| Domain 层 | `internal/domain/` | 业务规则、实体、Value Object、仓储接口 |
+| Infrastructure 层 | `infrastructure/` | 实现仓储接口，对接 DB / 缓存 / 第三方 |
+
+**Value Object 示范**：`entity.Email`、`entity.Phone` 是有行为的类型，不是裸字符串。
+
+**依赖倒置示范**：`domain/repository` 定义接口，`infrastructure` 实现它，domain 层永远不 import infrastructure。
+
+**防腐层**：第三方 SDK、外部 HTTP 调用统一收在 `infrastructure/` 下，domain 层通过接口调用，隔离外部变化。
+
+---
+
+## 快速开始
+
+```bash
+# 本地运行
+make run SVC=user-service
+
+# 容器运行
+docker compose -f build/docker-compose.yml up
+
+# 构建镜像
+make docker-build
+```
+
+---
+
+## 结语
+
+DDD 不是银弹，也不是所有项目都需要它。
+
+但当你的业务逻辑开始变得复杂，当你发现数据库字段的改动在扩散到每一层，当你想替换 ORM 却发现牵一发动全身——那时候这份骨架里的每一条分层规则都会有它的意义。
+
+希望这个模板能帮你少走一些弯路。
