@@ -90,3 +90,26 @@ DDD 不是银弹，也不是所有项目都需要它。
 但当你的业务逻辑开始变得复杂，当你发现数据库字段的改动在扩散到每一层，当你想替换 ORM 却发现牵一发动全身——那时候这份骨架里的每一条分层规则都会有它的意义。
 
 希望这个模板能帮你少走一些弯路。
+
+## CI、镜像与通知
+
+项目首次提交即可运行 Go 测试与 Docker 构建。PR 只做验证，不登录仓库、不推送、不回写、不发通知。默认用公开基础镜像。镜像以 UID 10001 运行，配置文件从外部只读挂载，示例见 build/docker-compose.yml。
+
+在 GitHub Actions 的 Variables 和 Secrets 中按需开启以下功能。不要在 Git 中存储凭据。
+
+| 用途 | Variables | Secrets |
+| --- | --- | --- |
+| 推送镜像 | IMAGE_REGISTRY 为不含协议的仓库域名，IMAGE_NAMESPACE_PREFIX 为命名空间前缀（例如 team-），IMAGE_NAME 默认取仓库名，需小写 | ACR_USERNAME、ACR_PASSWORD |
+| 发布时使用私有基础镜像 | GO_IMAGE、RUNTIME_IMAGE 填同一仓库的完整镜像引用，如 registry.example.org/team-dev/base-go:1.25 和 registry.example.org/team-dev/base-alpine:3.21 | 复用镜像登录凭据 |
+| 更新部署仓 | DEPLOY_REPOSITORY 为 owner/repo，DEPLOY_PROJECT 默认为镜像名 | DEPLOY_TOKEN 仅授予部署仓内容读写 |
+| 通知 | 可独立开启任一或两种 | CI_WEBHOOK 接收 JSON，FEISHU_WEBHOOK 接收飞书卡片，均用 HTTPS |
+
+main 推送到 dev，v 开头的标签推送到 test，手动运行可选 prod。示例镜像为 registry.example.org/team-dev/orders:sha-<commit>。启用部署后，仅在镜像推送成功时更新部署仓 main 的 <项目>/apps/overlays/<环境>/kustomization.yaml。缺少目录或凭据会报错。通知中的 deploy 表示回写结果，集群同步由 CD 负责。
+
+通用 Webhook 请求样例
+
+```json
+{"service":"orders","environment":"dev","sha":"abc123","tag":"sha-abc123","image":"","build":"success","publish":"skipped","deploy":"skipped","url":"https://github.com/example/orders/actions/runs/1"}
+```
+
+本地构建可传 `make docker-build BUILD_ARGS="--build-arg GO_IMAGE=golang:1.25 --build-arg RUNTIME_IMAGE=alpine:3.21"`。部署时需保证挂载的配置对 UID 10001 可读。
