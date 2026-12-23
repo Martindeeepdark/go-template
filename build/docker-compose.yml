@@ -18,6 +18,8 @@ services:
       dockerfile: build/Dockerfile
     ports:
       - "8010:8010"
+    volumes:
+      - ../configs/config.docker.yaml:/app/configs/config.docker.yaml:ro
     depends_on:
       mysql:
         condition: service_healthy

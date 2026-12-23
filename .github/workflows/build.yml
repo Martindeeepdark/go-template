@@ -1,0 +1,161 @@
+name: Go service
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [dev, test, prod]
+        default: dev
+  workflow_call:
+    inputs:
+      dockerfile:
+        type: string
+        default: build/Dockerfile
+      target:
+        type: string
+        default: ''
+    secrets:
+      ACR_USERNAME: {required: false}
+      ACR_PASSWORD: {required: false}
+      DEPLOY_TOKEN: {required: false}
+      CI_WEBHOOK: {required: false}
+      FEISHU_WEBHOOK: {required: false}
+
+permissions:
+  contents: read
+
+env:
+  TARGET: ${{ inputs.target || (startsWith(github.ref, 'refs/tags/') && 'test' || 'dev') }}
+  SERVICE: ${{ vars.IMAGE_NAME || github.event.repository.name }}
+  REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+  TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('sha-{0}', github.sha) }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify service
+        run: |
+          if [ ! -f go.sum ]; then go mod tidy; fi
+          go test ./...
+          go build ./...
+          if [ -f cmd/openapi/main.go ] && [ -f docs/openapi.json ]; then
+            go run ./cmd/openapi -out docs/openapi.json
+            git diff --exit-code docs/openapi.json
+          fi
+      - name: Smoke test Dockerfile without credentials
+        if: github.event_name == 'pull_request' || env.REGISTRY == ''
+        env:
+          FILE: ${{ inputs.dockerfile || 'build/Dockerfile' }}
+        run: docker build -f "$FILE" .
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && vars.IMAGE_REGISTRY != ''
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: meta
+        env:
+          PREFIX: ${{ vars.IMAGE_NAMESPACE_PREFIX }}
+        run: |
+          [[ "$TARGET" =~ ^(dev|test|prod)$ ]]
+          [[ "$SERVICE" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+          [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
+          echo "image=$REGISTRY/${PREFIX}${TARGET}/$SERVICE:$TAG" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ inputs.dockerfile || 'build/Dockerfile' }}
+          push: true
+          provenance: false
+          platforms: linux/amd64
+          tags: ${{ steps.meta.outputs.image }}
+          build-args: |
+            GO_IMAGE=${{ vars.GO_IMAGE || 'golang:1.25' }}
+            RUNTIME_IMAGE=${{ vars.RUNTIME_IMAGE || 'alpine:3.21' }}
+
+  bump-deploy:
+    needs: publish
+    if: needs.publish.result == 'success' && vars.DEPLOY_REPOSITORY != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DEPLOY_REPOSITORY }}
+          ref: main
+          token: ${{ secrets.DEPLOY_TOKEN }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: false
+      - name: Update the selected overlay
+        env:
+          PROJECT: ${{ vars.DEPLOY_PROJECT || env.SERVICE }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          [[ "$PROJECT" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+          test -n "$IMAGE"
+          go install sigs.k8s.io/kustomize/kustomize/v5@v5.7.1
+          cd "$PROJECT/apps/overlays/$TARGET"
+          test -f kustomization.yaml
+          kustomize edit set image "$SERVICE=$IMAGE"
+          git add kustomization.yaml
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "ci($PROJECT/$TARGET): bump $SERVICE to $TAG"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
+
+  notify:
+    needs: [build, publish, bump-deploy]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify configured webhooks
+        env:
+          CI_WEBHOOK: ${{ secrets.CI_WEBHOOK }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          DEPLOY: ${{ needs.bump-deploy.result }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+        run: |
+          if [[ -z "$CI_WEBHOOK" && -z "$FEISHU_WEBHOOK" ]]; then exit 0; fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          payload=$(jq -nc --arg url "$url" '{service:env.SERVICE,environment:env.TARGET,sha:env.GITHUB_SHA,tag:env.TAG,image:env.IMAGE,build:env.BUILD,publish:env.PUBLISH,deploy:env.DEPLOY,url:$url}')
+          post() {
+            curl --proto '=https' -fsS --max-time 15 -H 'Content-Type: application/json' --data "$2" "$1"
+          }
+          failed=0
+          if [[ -n "$CI_WEBHOOK" ]]; then
+            post "$CI_WEBHOOK" "$payload" >/dev/null || failed=1
+          fi
+          if [[ -n "$FEISHU_WEBHOOK" ]]; then
+            card=$(jq -c '{msg_type:"interactive",card:{header:{title:{tag:"plain_text",content:(.service+" · "+.environment+" · "+.tag)}},elements:[{tag:"markdown",content:("构建 "+.build+" / 推送 "+.publish+" / 部署回写 "+.deploy+"\n[查看流水线]("+.url+")")}]}}' <<<"$payload")
+            response=$(post "$FEISHU_WEBHOOK" "$card") || failed=1
+            jq -e '(.code // .StatusCode) == 0' <<<"$response" >/dev/null || failed=1
+          fi
+          exit "$failed"

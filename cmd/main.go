@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/urfave/cli"
 
@@ -11,7 +12,7 @@ import (
 
 func main() {
 	app := cli.NewApp()
-	app.Name = "go-template"
+	app.Name = filepath.Base(os.Args[0])
 	app.Commands = []cli.Command{
 		userservice.Command,
 	}

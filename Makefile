@@ -1,4 +1,4 @@
-APP     := go-template
+APP     ?= $(notdir $(CURDIR))
 CONFIG  := configs/config.yaml
 BIN_DIR := bin
 
@@ -17,7 +17,7 @@ run: build
 	$(BIN_DIR)/$(APP) $(SVC) --config $(CONFIG)
 
 docker-build:
-	docker build -f build/Dockerfile -t $(IMAGE):$(TAG) -t $(IMAGE):latest .
+	docker build $(BUILD_ARGS) -f build/Dockerfile -t $(IMAGE):$(TAG) -t $(IMAGE):latest .
 
 clean:
 	@rm -rf $(BIN_DIR)

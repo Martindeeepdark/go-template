@@ -1,24 +1,17 @@
-FROM golang:1.25-alpine AS builder
-
-WORKDIR /app
-
-ENV GOPROXY=https://goproxy.cn,direct
-
+ARG GO_IMAGE=golang:1.25
+ARG RUNTIME_IMAGE=alpine:3.21
+FROM ${GO_IMAGE} AS build
+WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o server ./cmd
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./cmd
 
-
-FROM alpine:latest
-
+FROM ${RUNTIME_IMAGE}
 WORKDIR /app
-
-COPY --from=builder /app/server .
-COPY --from=builder /app/configs ./configs
-
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /out/server ./server
+USER 10001:10001
 EXPOSE 8010
-
 ENTRYPOINT ["./server"]
-CMD ["user-service"]
+CMD ["user-service", "--config", "configs/config.docker.yaml"]
