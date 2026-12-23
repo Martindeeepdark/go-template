@@ -1,12 +1,24 @@
 # go-template
 
-## 这是什么
+[English](README.en.md) · [go-start](https://github.com/Martindeeepdark/go-start)
 
-一个面向 **DDD（领域驱动设计）** 的 Go 项目骨架。
+一个可运行的 Go DDD 示例。用同一套 Handler、应用服务和领域逻辑体验内存与 MySQL 两种存储方式。
 
-它不是一个开箱即用的框架，而是一份**结构示范**——告诉你一个 Go 项目应该怎么分层、依赖关系应该朝哪个方向流动。把它 clone 下来，照着结构建你自己的业务。
+## 本地体验
 
----
+需要 Go 1.25.4 或更高版本。首次运行会下载公开 Go 模块。无需 MySQL、Docker 或云账号。
+
+```bash
+go run ./cmd
+```
+
+另开终端创建一个用户。成功时返回 HTTP 201 和自增 ID。
+
+```bash
+curl -i -H 'Content-Type: application/json' -d '{"username":"demo","email":"demo@example.org","phone":"13000000000","password":"test-only"}' http://127.0.0.1:8010/users
+```
+
+演示只监听本机，退出即清空数据。端口占用时运行 `go run ./cmd demo --port 8090`。健康检查为 `GET /health`。运行 `go test ./...` 验证接口。
 
 ## 架构
 
@@ -68,10 +80,10 @@ handler → application → domain ← infrastructure
 
 ---
 
-## 快速开始
+## 使用 MySQL
 
 ```bash
-# 本地运行
+# 先配置 configs/config.yaml，准备数据库和 user 表
 make run SVC=user-service
 
 # 容器运行
@@ -116,4 +128,4 @@ main 推送到 dev，v 开头的标签推送到 test，手动运行可选 prod�
 
 ## 部署探针
 
-示例服务监听 8010，健康探针为 GET /health。在部署仓中选择 ddd 配置，挂载只读配置到 /app/configs/config.docker.yaml。业务启动需要可访问的 MySQL，镜像内不包含数据库配置。
+示例服务监听 8010，健康探针为 GET /health。在部署仓中选择 ddd 配置，挂载只读配置到 /app/configs/config.docker.yaml。user-service 子命令需要可访问的 MySQL，镜像内不包含数据库配置。
