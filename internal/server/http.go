@@ -21,6 +21,9 @@ type HTTPServer struct {
 
 func NewHTTPServer(addr string) *HTTPServer {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
 	return &HTTPServer{
 		mux: mux,
 		server: &http.Server{
