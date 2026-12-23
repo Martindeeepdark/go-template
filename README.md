@@ -93,7 +93,7 @@ DDD 不是银弹，也不是所有项目都需要它。
 
 ## CI、镜像与通知
 
-项目首次提交即可运行 Go 测试与 Docker 构建。PR 只做验证，不登录仓库、不推送、不回写、不发通知。默认用公开基础镜像。镜像以 UID 10001 运行，配置文件从外部只读挂载，示例见 build/docker-compose.yml。
+项目首次提交即可运行 Go 测试与 Docker 构建。PR 只做验证，不登录仓库、不推送、不回写、不发通知。无凭据的本地构建和 PR 使用公开基础镜像。配置 IMAGE_REGISTRY 发布时，默认从该仓库的 <前缀>dev 命名空间拉取 base-go:1.25 与 base-alpine:3.21，可通过 GO_IMAGE 和 RUNTIME_IMAGE 覆盖。镜像以 UID 10001 运行，配置文件从外部只读挂载，示例见 build/docker-compose.yml。
 
 在 GitHub Actions 的 Variables 和 Secrets 中按需开启以下功能。不要在 Git 中存储凭据。
 
@@ -113,3 +113,7 @@ main 推送到 dev，v 开头的标签推送到 test，手动运行可选 prod�
 ```
 
 本地构建可传 `make docker-build BUILD_ARGS="--build-arg GO_IMAGE=golang:1.25 --build-arg RUNTIME_IMAGE=alpine:3.21"`。部署时需保证挂载的配置对 UID 10001 可读。
+
+## 部署探针
+
+示例服务监听 8010，健康探针为 GET /health。在部署仓中选择 ddd 配置，挂载只读配置到 /app/configs/config.docker.yaml。业务启动需要可访问的 MySQL，镜像内不包含数据库配置。

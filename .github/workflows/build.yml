@@ -73,10 +73,14 @@ jobs:
       - id: meta
         env:
           PREFIX: ${{ vars.IMAGE_NAMESPACE_PREFIX }}
+          GO_IMAGE: ${{ vars.GO_IMAGE }}
+          RUNTIME_IMAGE: ${{ vars.RUNTIME_IMAGE }}
         run: |
           [[ "$TARGET" =~ ^(dev|test|prod)$ ]]
           [[ "$SERVICE" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
           [[ "$TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
+          echo "builder=${GO_IMAGE:-$REGISTRY/${PREFIX}dev/base-go:1.25}" >> "$GITHUB_OUTPUT"
+          echo "runtime=${RUNTIME_IMAGE:-$REGISTRY/${PREFIX}dev/base-alpine:3.21}" >> "$GITHUB_OUTPUT"
           echo "image=$REGISTRY/${PREFIX}${TARGET}/$SERVICE:$TAG" >> "$GITHUB_OUTPUT"
       - uses: docker/login-action@v3
         with:
@@ -93,8 +97,8 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.image }}
           build-args: |
-            GO_IMAGE=${{ vars.GO_IMAGE || 'golang:1.25' }}
-            RUNTIME_IMAGE=${{ vars.RUNTIME_IMAGE || 'alpine:3.21' }}
+            GO_IMAGE=${{ steps.meta.outputs.builder }}
+            RUNTIME_IMAGE=${{ steps.meta.outputs.runtime }}
 
   bump-deploy:
     needs: publish
@@ -121,6 +125,11 @@ jobs:
           cd "$PROJECT/apps/overlays/$TARGET"
           test -f kustomization.yaml
           kustomize edit set image "$SERVICE=$IMAGE"
+          set -o pipefail
+          kustomize build . | awk -v image="$IMAGE" 'NF>=2 && $(NF-1)=="image:" && $NF==image {found=1} END {exit !found}' || {
+            echo "::error::渲染失败或目标镜像未生效"
+            exit 1
+          }
           git add kustomization.yaml
           if git diff --cached --quiet; then exit 0; fi
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "ci($PROJECT/$TARGET): bump $SERVICE to $TAG"
