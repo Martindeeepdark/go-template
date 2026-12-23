@@ -14,7 +14,7 @@ build:
 # Usage: make run SVC=user-service
 # Usage: make run SVC=order-service
 run: build
-	$(BIN_DIR)/$(APP) $(SVC) --config $(CONFIG)
+	$(BIN_DIR)/$(APP) $(if $(SVC),$(SVC) --config $(CONFIG),demo)
 
 docker-build:
 	docker build $(BUILD_ARGS) -f build/Dockerfile -t $(IMAGE):$(TAG) -t $(IMAGE):latest .

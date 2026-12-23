@@ -33,6 +33,10 @@ func NewHTTPServer(addr string) *HTTPServer {
 	}
 }
 
+func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
 func (s *HTTPServer) Register(r HTTPRegistrar) {
 	r.Register(s.mux)
 }
